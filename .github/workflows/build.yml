@@ -1,0 +1,36 @@
+name: Build APK
+on:
+  workflow_dispatch:
+  push:
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -q tunnel_app.zip
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Build
+        working-directory: tunnel_app
+        run: |
+          flutter create --org app.tunnel --project-name tunnel_app --platforms=android .
+          cp -r android_overlay/kotlin/* android/app/src/main/kotlin/
+          python3 - <<'PY'
+          p = 'android/app/src/main/AndroidManifest.xml'
+          s = open(p, encoding='utf-8').read()
+          s = s.replace('<application', '<uses-permission android:name="android.permission.INTERNET"/>\n    <application', 1)
+          svc = '<service android:name=".TunnelVpnService" android:permission="android.permission.BIND_VPN_SERVICE" android:exported="false"><intent-filter><action android:name="android.net.VpnService"/></intent-filter></service>'
+          s = s.replace('</application>', svc + '\n    </application>', 1)
+          open(p, 'w', encoding='utf-8').write(s)
+          PY
+          flutter pub get
+          flutter build apk --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tunnel-apk
+          path: tunnel_app/build/app/outputs/flutter-apk/app-release.apk
